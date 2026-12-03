@@ -5,6 +5,7 @@ const people: [string, Actor['role'], string][] = [
   ['Rook','reviewer','Hill'], ['Oak','reviewer','Pages'], ['Pine','reviewer','Desk'],
   ['Reed','reviewer','Study'], ['Elm','reviewer','Grove'],
   ['Editor','editor','Festival'], ['EditorTwo','editor','Press'], ['Library','library','Stacks'], ['Branch','library','Archive'],
+  ['Quill','translator','InkHouse'], ['Fern','translator','PageStudio'],
 ];
 export const samplePolicy: Policy = {
   id:'SpringInk',intakeUntil:20,reviewUntil:90,decisionUntil:110,

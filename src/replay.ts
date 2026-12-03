@@ -40,6 +40,7 @@ export function reconstruct(policy:Policy, secret:string, events:Iterable<Journa
 
 export function difference(before: ReturnType<typeof reconstruct>, after: ReturnType<typeof reconstruct>) {
   const links = new Map(before.state.deposits.map(row=>[row.id,row]));
+  const translationLinks = new Map(before.state.translationDeposits.map(row=>[row.id,row]));
   const awards = new Set(before.state.decisions.map(row=>row.digest));
   const manuscripts = new Map(before.state.works.map(row=>[row.id,row]));
   const work = [...new Map(after.state.works.map(row=>[row.id,row])).values()];
@@ -55,10 +56,20 @@ export function difference(before: ReturnType<typeof reconstruct>, after: Return
     return [{id:item.id,work:item.work,version:item.version,old:old?.status??null,
       current:item.status,changedAt:item.changedAt}];
   });
+  const translationDeposits=after.state.translationDeposits.flatMap(item=>{
+    const old=translationLinks.get(item.id);
+    if(old?.status===item.status&&old?.changedAt===item.changedAt&&
+      old?.supersededBy===item.supersededBy) return [];
+    return [{id:item.id,translation:item.translation,version:item.version,storage:item.storage,
+      old:old?.status??null,current:item.status,changedAt:item.changedAt,
+      supersededBy:item.supersededBy??null}];
+  });
+  const translationVersions=after.state.translations.length-before.state.translations.length;
   return {
     before:before.revision,after:after.revision,
     digests:{before:before.digest,after:after.digest},
-    versionChanges,deposits,decisions:after.state.decisions.filter(row=>!awards.has(row.digest)),
+    versionChanges,deposits,translationDeposits,translationVersions,
+    decisions:after.state.decisions.filter(row=>!awards.has(row.digest)),
     newBallots:after.state.ballots.length-before.state.ballots.length,
     newEvents:after.state.events.length-before.state.events.length,
     newNotices:after.state.inbox.length-before.state.inbox.length,

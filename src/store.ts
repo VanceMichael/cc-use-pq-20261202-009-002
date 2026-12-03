@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import type { Desk, Policy } from './model.js';
-import { rule, startDesk } from './model.js';
+import { hydrateDesk, rule, startDesk } from './model.js';
 import { policy } from './input.js';
 import { fingerprint } from './digest.js';
 import { actor } from './model.js';
@@ -116,7 +116,7 @@ export class Store {
     const row = raw as unknown as DatabaseRow;
     const data = unpack<Desk>(row.payload, row.hash);
     rule(data.revision === row.revision, 'integrity-error', '台账版本不一致', 500);
-    return data;
+    return hydrateDesk(data);
   }
 
   dispatch(raw: unknown) {
@@ -158,6 +158,8 @@ export class Store {
     }
     return {revision:target,digest:data.digest,at:data.state.now,
       operations:target,works:data.state.works.length,deposits:data.state.deposits.length,
+      translations:data.state.translations.length,
+      translationDeposits:data.state.translationDeposits.length,
       decisions:data.state.decisions.map(row=>({id:row.id,digest:row.digest}))};
   }
 

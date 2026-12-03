@@ -12,6 +12,11 @@ import { previewAllocation } from './allocation.js';
 import { custodyManifest, publicationCheck } from './manifest.js';
 import { panelAudit, workload, rightsAudit } from './audit.js';
 import { custodyView, proof, verifyPackage } from './transfer.js';
+import {
+  translationCustodyView, translationDetail, translationHandoff, translationLibraryView,
+  translationList, translationManifest, translationProof, translationUsage,
+  verifyTranslationPackage,
+} from './translation.js';
 
 function send(response: ServerResponse, status: number, value: unknown) {
   const body = JSON.stringify(value);
@@ -88,6 +93,9 @@ function range(query: URLSearchParams, end: number) {
 const endpoints: Record<string,number[]> = {
   reviews: [1,2], works: [2,3], editors: [2], decisions: [1,2,3],
   deposits: [1,2,3], inbox: [1], announcements: [2],
+  translations: [1,2,3], translation: [1,2,3],
+  'translation-deposits': [1,2,3], 'translation-deposit': [1,2,3],
+  'translation-custody': [1,2,3],
 };
 
 async function handle(store: Store, request: IncomingMessage, response: ServerResponse) {
@@ -99,10 +107,20 @@ async function handle(store: Store, request: IncomingMessage, response: ServerRe
     send(response, 200, { status: 'ready', policy: store.policy.id });
     return;
   }
-  if (parts.length === 1 && resource === 'verify') {
+  if (parts.length === 1 && (resource === 'verify' || resource === 'verify-translation')) {
     method(request, response, 'POST');
     parameters(search);
-    send(response, 200, verifyPackage(await body(request)));
+    const raw = await body(request);
+    const isTranslation = resource === 'verify-translation' ||
+      (raw !== null && typeof raw === 'object' && (raw as { schema?: unknown }).schema === 2);
+    send(response, 200, isTranslation ? verifyTranslationPackage(raw) : verifyPackage(raw));
+    return;
+  }
+  if (parts.length === 2 && resource === 'translations' && name === 'usage') {
+    method(request, response, 'POST');
+    parameters(search);
+    const by = id(request.headers['x-desk-actor'], 'x-desk-actor');
+    send(response, 200, translationUsage(store.snapshot(), by, await body(request)));
     return;
   }
   if (parts.length === 2 && resource === 'editors' && name === 'allocate') {
@@ -205,6 +223,10 @@ async function handle(store: Store, request: IncomingMessage, response: ServerRe
       send(response,200,publicationCheck(state,by,id(name,'decision')));
       return;
     }
+    if (action==='translations') {
+      send(response,200,translationHandoff(state,by,id(name,'decision')));
+      return;
+    }
     rule(!action,'missing-resource','没有这个接口',404);
     send(response,200,editorDecision(state,by,name?id(name,'decision'):undefined));
     return;
@@ -217,8 +239,40 @@ async function handle(store: Store, request: IncomingMessage, response: ServerRe
     }
     parameters(search);
     if (!name) { send(response,200,libraryView(state,by));return; }
-    if (!action) { send(response,200,custodyView(state,by,id(name,'deposit')));return; }
-    if (action === 'proof') { send(response,200,proof(state,by,id(name,'deposit')));return; }
+    const translationMatch = state.translationDeposits.some(row => row.id === name);
+    if (!action) {
+      send(response,200, translationMatch ? translationCustodyView(state,by,id(name,'deposit'))
+        : custodyView(state,by,id(name,'deposit')));
+      return;
+    }
+    if (action === 'proof') {
+      send(response,200, translationMatch ? translationProof(state,by,id(name,'deposit'))
+        : proof(state,by,id(name,'deposit')));
+      return;
+    }
+  }
+  if (resource === 'translations' || resource === 'translation') {
+    if (!name) {
+      parameters(search);
+      send(response,200,translationList(state,by));
+      return;
+    }
+    parameters(search,['version']);
+    const version = param(search,'version',0,1,1000);
+    send(response,200,translationDetail(state,by,id(name,'translation'),version));
+    return;
+  }
+  if (resource === 'translation-deposits' || resource === 'translation-deposit' ||
+      resource === 'translation-custody') {
+    if (name==='manifest'&&!action) {
+      const {from,to}=range(search,state.now+1);
+      send(response,200,translationManifest(state,by,from,to));
+      return;
+    }
+    parameters(search);
+    if (!name) { send(response,200,translationLibraryView(state,by));return; }
+    if (!action) { send(response,200,translationCustodyView(state,by,id(name,'translation-deposit')));return; }
+    if (action === 'proof') { send(response,200,translationProof(state,by,id(name,'translation-deposit')));return; }
   }
   if (resource === 'inbox') {
     parameters(search,['after','limit','unread']);

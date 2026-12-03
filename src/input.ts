@@ -1,4 +1,4 @@
-import { categories, languages, roles, rule, sorted, timeLimit, uses } from './model.js';
+import { categories, coreRoles, languages, roles, rule, sorted, timeLimit, uses } from './model.js';
 import type { Actor, Policy, Requirement } from './model.js';
 
 export type Inputs = Record<string, unknown>;
@@ -117,7 +117,7 @@ export function policy(raw: unknown): Policy {
     return requirement(value);
   }), '馆藏用途', value => [value.language, value.use, value.region, value.starts, value.ends].join('/'));
   const actors = unique(list(input.actors, 'actors', 4, 150, actor), '账号', value => value.id);
-  for (const role of roles) {
+  for (const role of coreRoles) {
     rule(actors.some(value => value.role === role), 'missing-role', '缺少 ' + role + ' 角色', 400);
   }
   return {

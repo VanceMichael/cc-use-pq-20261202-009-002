@@ -1,6 +1,6 @@
 import type { Concern } from './incidents.js';
 
-export type Role = 'author' | 'reviewer' | 'editor' | 'library';
+export type Role = 'author' | 'reviewer' | 'editor' | 'library' | 'translator';
 export type Category = 'novel' | 'short';
 export type Language = 'zh' | 'en' | 'es';
 export type Use = 'reading-room' | 'public-catalog';
@@ -128,6 +128,77 @@ export interface Deposit {
   reason?: string;
 }
 
+/**
+ * 译本的一个版本：version 1 为初译，version >= 2 为勘误版本。
+ * 每个版本都固定指向某一入选原稿版本（sourceVersion）和冻结决议（decision），
+ * 并记录该版的译者名单与译稿材料摘要。
+ */
+export interface Translation {
+  id: string;
+  version: number;
+  previous: number;
+  work: string;
+  sourceVersion: number;
+  decision: string;
+  language: Language;
+  title: string;
+  translators: string[];
+  summary: string;
+  checksum: string;
+  text?: string;
+  note?: string;
+  registeredBy: string;
+  registeredAt: number;
+}
+
+/**
+ * 译本许可：由入选原稿作者或该版译者本人登记，覆盖译入语、目标用途、地区与时间半开区间。
+ * 许可按译本版本登记；同一人可登记多段相邻区间，区间拼接由核对函数计算。
+ */
+export interface TranslationGrant extends Requirement {
+  id: string;
+  translation: string;
+  version: number;
+  work: string;
+  sourceVersion: number;
+  party: string;
+  kind: 'author' | 'translator';
+  at: number;
+  withdrawnAt?: number;
+  reason?: string;
+}
+
+export type TranslationDepositStatus =
+  | 'offered'      // 已向目标馆发出译本入藏邀约，待核对签收
+  | 'accepted'     // 本馆已签收该译本版本，当前在藏使用
+  | 'blocked'      // 邀约阶段授权失去覆盖，无法签收
+  | 'recalled'     // 已签收后授权撤回，已停用待馆方确认
+  | 'superseded';  // 本馆已明确接收更新的勘误版本，此旧版被替换（历史签收仍可核对）
+
+/** 译本入藏事项：一家馆对一个译本版本的一次办理；同馆新版签收时旧版转为 superseded。 */
+export interface TranslationDeposit {
+  id: string;
+  translation: string;
+  version: number;
+  work: string;
+  sourceVersion: number;
+  decision: string;
+  storage: string;
+  language: Language;
+  title: string;
+  checksum: string;
+  summary: string;
+  scopes: Requirement[];
+  grantIds: string[];
+  status: TranslationDepositStatus;
+  offeredAt: number;
+  acceptedAt?: number;
+  changedAt: number;
+  replaces?: string;
+  supersededBy?: string;
+  reason?: string;
+}
+
 export interface Announcement {
   id: string;
   decision: string;
@@ -166,12 +237,16 @@ export interface Desk {
   grants: Grant[];
   decisions: Decision[];
   deposits: Deposit[];
+  translations: Translation[];
+  translationGrants: TranslationGrant[];
+  translationDeposits: TranslationDeposit[];
   announcements: Announcement[];
   events: Event[];
   inbox: InboxItem[];
 }
 
-export const roles: Role[] = ['author', 'reviewer', 'editor', 'library'];
+export const roles: Role[] = ['author', 'reviewer', 'editor', 'library', 'translator'];
+export const coreRoles: Role[] = ['author', 'reviewer', 'editor', 'library'];
 export const categories: Category[] = ['novel', 'short'];
 export const languages: Language[] = ['zh', 'en', 'es'];
 export const uses: Use[] = ['reading-room', 'public-catalog'];
@@ -194,8 +269,17 @@ export function startDesk(policy: Policy): Desk {
   return {
     policy, revision: 0, now: 0, serial: 0,
     works: [], concerns: [], panels: [], ballots: [], grants: [], decisions: [], deposits: [],
+    translations: [], translationGrants: [], translationDeposits: [],
     announcements: [], events: [], inbox: [],
   };
+}
+
+/** 兼容早期台账快照：补齐译本环节的集合，不改变已校验的指纹。 */
+export function hydrateDesk(data: Desk): Desk {
+  data.translations ??= [];
+  data.translationGrants ??= [];
+  data.translationDeposits ??= [];
+  return data;
 }
 
 export function actor(state: Desk, id: string, role?: Role) {
@@ -212,6 +296,16 @@ export function version(state: Desk, id: string, revision: number) {
 
 export function latest(state: Desk, id: string) {
   return state.works.findLast(item => item.id === id);
+}
+
+export function translationVersion(state: Desk, id: string, revision: number) {
+  const row = state.translations.find(item => item.id === id && item.version === revision);
+  rule(row, 'missing-translation', '找不到该译本版本', 404);
+  return row;
+}
+
+export function latestTranslation(state: Desk, id: string) {
+  return state.translations.findLast(item => item.id === id);
 }
 
 export function panelFor(state: Desk, work: Contestant) {

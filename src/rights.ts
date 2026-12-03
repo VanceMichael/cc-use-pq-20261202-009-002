@@ -1,15 +1,22 @@
 import { actor, event, notify, rule, sorted, version } from './model.js';
-import type { Desk, Grant, Requirement } from './model.js';
+import type { Desk, Requirement } from './model.js';
 import { id, integer, requirement, restrict, string } from './input.js';
 import type { Inputs } from './input.js';
 
 interface Interval { starts: number; ends: number }
 
+/** 区间拼接所需的最小授权结构：原稿 Grant 与译本 TranslationGrant 都满足。 */
+export interface CoverGrant extends Requirement {
+  id: string;
+  at: number;
+  withdrawnAt?: number;
+}
+
 function sameUse(grant: Requirement, requirement: Requirement) {
   return grant.language === requirement.language && grant.use === requirement.use && grant.region === requirement.region;
 }
 
-export function cover(grants: Grant[], need: Requirement, when: number) {
+export function cover(grants: CoverGrant[], need: Requirement, when: number) {
   const usable = grants.filter(grant => (grant.withdrawnAt === undefined || grant.withdrawnAt > when) &&
     grant.at <= when && sameUse(grant, need) && grant.starts < need.ends && need.starts < grant.ends)
     .sort((a, b) => a.starts - b.starts || b.ends - a.ends || sorted(a.id, b.id));

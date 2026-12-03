@@ -6,6 +6,10 @@ import { installation, readDocument } from './settings.js';
 import { Store } from './store.js';
 import { verifyPackage, proof } from './transfer.js';
 import { custodyManifest, publicationCheck } from './manifest.js';
+import {
+  translationDetail, translationList, translationManifest, translationProof,
+  verifyTranslationPackage,
+} from './translation.js';
 
 interface Entry {
   line: number;
@@ -80,13 +84,17 @@ function help(args: string[]) {
   count(args, 0);
   console.log([
     '征文评审与入藏工作台命令',
-    'verify FILE                          离线核对馆藏凭单',
+    'verify FILE                          离线核对馆藏凭单（原稿或译本）',
     'apply FILE                           从 JSONL 逐笔登记，遇错停止',
     'replay EDITOR REVISION               重放指定操作版本',
     'compare EDITOR BEFORE AFTER          核对两个操作版本的业务变化',
     'handoff EDITOR DECISION              查看入选稿件的交接进度',
-    'proof RECEIVER DEPOSIT               导出历史入藏凭单',
-    'manifest LIBRARY FROM TO             输出馆藏对账记录',
+    'proof RECEIVER DEPOSIT               导出历史原稿入藏凭单',
+    'manifest LIBRARY FROM TO             输出原稿馆藏对账记录',
+    'translation-list ACTOR               查看可访问的译本登记',
+    'translation-view ACTOR TRANSLATION [VERSION]  按版本核对译本材料与许可',
+    'translation-proof RECEIVER DEPOSIT   导出译本入藏离线凭单',
+    'translation-manifest LIBRARY FROM TO 输出译本馆藏对账记录',
   ].join('\n'));
 }
 
@@ -110,6 +118,24 @@ function queries(store: Store, verb: string, args: string[]) {
       count(args, 3);
       return custodyManifest(store.snapshot(), by, number(args[1], 'from', timeLimit),
         number(args[2], 'to', timeLimit + 1));
+    case 'translation-list':
+    case 'translations':
+      count(args, 1);
+      return translationList(store.snapshot(), by);
+    case 'translation-view':
+    case 'translation':
+      rule(args.length === 2 || args.length === 3, 'invalid-arguments', '参数数量不正确', 400);
+      return translationDetail(store.snapshot(), by, id(args[1], 'translation'),
+        args[2] === undefined ? 0 : number(args[2], 'version', 1000));
+    case 'translation-proof':
+    case 'proof-translation':
+      count(args, 2);
+      return translationProof(store.snapshot(), by, id(args[1], 'translation-deposit'));
+    case 'translation-manifest':
+    case 'manifest-translation':
+      count(args, 3);
+      return translationManifest(store.snapshot(), by, number(args[1], 'from', timeLimit),
+        number(args[2], 'to', timeLimit + 1));
     default:
       throw new DeskError('unknown-command', '未知命令，请用 help 查询', 400);
   }
@@ -123,7 +149,10 @@ export function run(args: string[]) {
   }
   if (verb === 'verify') {
     count(values, 1);
-    const result = verifyPackage(readInput(readDocument(values[0], 600_000)));
+    const pkg = readInput(readDocument(values[0], 600_000));
+    const result = pkg !== null && typeof pkg === 'object' &&
+      (pkg as { schema?: unknown }).schema === 2
+      ? verifyTranslationPackage(pkg) : verifyPackage(pkg);
     output(result);
     return result.valid ? 0 : 2;
   }
@@ -135,7 +164,9 @@ export function run(args: string[]) {
     finally { store.close(); }
     return 0;
   }
-  rule(['replay', 'compare', 'handoff', 'proof', 'manifest'].includes(verb),
+  rule(['replay', 'compare', 'handoff', 'proof', 'manifest',
+    'translation-list', 'translation-view', 'translation-proof', 'translation-manifest',
+    'translations', 'translation', 'proof-translation', 'manifest-translation'].includes(verb),
     'unknown-command', '未知命令，请用 help 查询', 400);
   const store = localStore();
   try { output(queries(store, verb, values)); }
